@@ -79,7 +79,8 @@ This feature is not available in Cloudflare Tunnel mode, because tunnels carry H
 1. Open the app.
 2. Go to **Network**.
 3. In **Ports**, turn on **Public** for the port.
-4. Select **Make public**.
+4. Optional: if the instance lets you choose port numbers, enter one in **Port number**. Leave it empty to get a free port.
+5. Select **Make public**.
 
 The public address replaces the internal address on the row. Until the load balancer assigns the address, the row shows **Waiting for an address**. If the load balancer reports an error, the row shows the reason instead. For the causes, refer to [Troubleshoot a public address](#troubleshoot-a-public-address).
 
@@ -90,12 +91,30 @@ The public address replaces the internal address on the row. Until the load bala
 orchard service port public enable <service-id> <port-id> --deployment <id>
 ```
 
+To pick the number, add `--port <number>`.
+
 </TabItem>
 </Tabs>
 
 :::caution
 Public TCP and UDP traffic skips the HTTP layer, so [app protection](/deploy/protection/) does not apply. The service must handle its own authentication.
 :::
+
+### Port numbers
+
+Orchard picks a free public port from 30000 to 32767. Two instance settings change this. A superadmin sets them in **Instance admin** > **Networking** > **Public ports**.
+
+| Setting                            | Default     | Effect                                                                                                                                                                                                                                  |
+| ---------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Keep port numbers**              | On          | A port keeps its number while **Public** is off, and gets the same number when you turn it on again. No other app gets that number in the meantime. If something else took it anyway, the port gets a new number and Orchard tells you. |
+| **Let people choose port numbers** | Off         | People can enter the number when they make a port public. The number must be free on the address and inside **Allowed range**.                                                                                                          |
+| **Allowed range**                  | 30000-32767 | The numbers people can choose from. Random ports always come from 30000 to 32767.                                                                                                                                                       |
+
+:::caution
+On k3s, the built-in load balancer listens on the port on the server itself. A range outside 30000-32767 lets people pick ports that services on the server already use, such as SSH (22) or the Kubernetes API (6443).
+:::
+
+The environment variables `PUBLIC_PORT_KEEP`, `PUBLIC_PORT_CHOICE`, and `PUBLIC_PORT_RANGE` pin these settings. For details, refer to [Configuration](/reference/configuration/).
 
 ### Troubleshoot a public address
 
@@ -109,13 +128,13 @@ A public port or a [public database](/data/databases/#public-access) is reachabl
 
 If Orchard cannot read the state from Kubernetes, the row shows the address without **Live**.
 
-| Reason                                                                | Cause and fix                                                                                                                                                                                                                                    |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Port _N_ is already in use on the server**                          | On k3s, the built-in load balancer (ServiceLB) listens on the port on every node, and another LoadBalancer Service or a pod with a host port already holds that port. Turn **Public** off and on to get a new port, or remove the other Service. |
-| **No address could be allocated** or **No address could be assigned** | MetalLB or Cilium has no free address in its pool, or the public IP is not in a pool. Add the organization's public IP to an address pool, or free an address.                                                                                   |
-| **The load balancer could not be created**                            | The cloud provider rejected the request. The reason includes the provider's message, for example a quota limit. Fix the cause in the cloud account. Orchard picks up the address when the provider assigns it.                                   |
-| **The load balancer assigned _X_ instead of _Y_**                     | The load balancer ignores the requested IP address. Set the organization's public IP to the assigned address, or configure the load balancer to honor `spec.loadBalancerIP`.                                                                     |
-| **No load balancer assigned an address after 5 minutes**              | Nothing in the cluster handles LoadBalancer Services. Install a load balancer such as MetalLB, or use k3s with ServiceLB.                                                                                                                        |
+| Reason                                                                | Cause and fix                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Port _N_ is already in use on the server**                          | On k3s, the built-in load balancer (ServiceLB) listens on the port on every node, and another LoadBalancer Service or a pod with a host port already holds that port. Turn **Public** off and on to get a new port (a port that collided does not keep its number), or remove the other Service. |
+| **No address could be allocated** or **No address could be assigned** | MetalLB or Cilium has no free address in its pool, or the public IP is not in a pool. Add the organization's public IP to an address pool, or free an address.                                                                                                                                   |
+| **The load balancer could not be created**                            | The cloud provider rejected the request. The reason includes the provider's message, for example a quota limit. Fix the cause in the cloud account. Orchard picks up the address when the provider assigns it.                                                                                   |
+| **The load balancer assigned _X_ instead of _Y_**                     | The load balancer ignores the requested IP address. Set the organization's public IP to the assigned address, or configure the load balancer to honor `spec.loadBalancerIP`.                                                                                                                     |
+| **No load balancer assigned an address after 5 minutes**              | Nothing in the cluster handles LoadBalancer Services. Install a load balancer such as MetalLB, or use k3s with ServiceLB.                                                                                                                                                                        |
 
 To read the full history, run `kubectl describe service <name> -n <namespace>` and check **Events**.
 
