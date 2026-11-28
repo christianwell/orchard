@@ -77,6 +77,7 @@
 			displayName?: string | null;
 			status: string;
 			buildStatus?: string;
+			icon?: string | null;
 			image?: string;
 		}[];
 		databases: { id: string; name: string; status: string; dbName: string }[];
@@ -142,6 +143,7 @@
 	}
 
 	function depIcon(d: TemplateInstance['deployments'][number]) {
+		if (d.icon) return d.icon;
 		const known = knownIcon(d.image);
 		if (known) return known;
 		const host = instance?.ingresses.find((i) => i.deploymentId === d.id)?.host;

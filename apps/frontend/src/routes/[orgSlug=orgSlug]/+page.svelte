@@ -549,6 +549,7 @@
 	let failedFav = $state<Set<string>>(new Set());
 
 	function depIcon(d: DeploymentSummary) {
+		if (d.icon) return d.icon;
 		const k = knownIcon(d.image);
 		if (k) return k;
 		if (failedFav.has(d.id)) return null;

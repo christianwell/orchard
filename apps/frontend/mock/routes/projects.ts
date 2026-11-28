@@ -50,6 +50,7 @@ function projectDetail(store: Store, p: MockProject) {
 			id: d.id,
 			name: d.name,
 			displayName: d.displayName,
+			icon: d.icon ?? null,
 			status: d.status,
 			buildStatus: d.buildStatus,
 			buildStep: d.buildStep,
@@ -764,6 +765,7 @@ function instanceDetail(store: Store, ti: MockTemplateInstance) {
 			displayName: d.displayName,
 			status: d.status,
 			buildStatus: d.buildStatus,
+			icon: d.icon ?? null,
 			image: d.image
 		})),
 		databases: dbs.map((db) => ({

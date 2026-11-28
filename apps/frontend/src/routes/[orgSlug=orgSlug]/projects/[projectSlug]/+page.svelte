@@ -797,6 +797,7 @@
 	);
 
 	function depIcon(d: Deployment) {
+		if (d.icon) return d.icon;
 		const known = knownIcon(d.image);
 		if (known) return known;
 		if (favFailed.has(d.id)) return null;
