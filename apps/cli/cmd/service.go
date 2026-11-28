@@ -366,6 +366,7 @@ func servicePortPublicCmd() *cobra.Command {
 
 func servicePortPublicEnableCmd() *cobra.Command {
 	var deployment string
+	var publicPort int
 	c := &cobra.Command{
 		Use:   "enable <service-id> <port-id>",
 		Short: "Expose a single service port publicly",
@@ -379,9 +380,23 @@ func servicePortPublicEnableCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var body any
+			if cmd.Flags().Changed("port") {
+				if publicPort < 1 || publicPort > 65535 {
+					return &exitcode.UsageError{Err: fmt.Errorf("--port must be from 1 to 65535, got %d", publicPort)}
+				}
+				body = map[string]any{"port": publicPort}
+			}
 			var res map[string]any
-			if err := cl.Send(cmd.Context(), http.MethodPost, servicesPath(dep, args[0], "ports", args[1], "public"), nil, &res); err != nil {
+			if err := cl.Send(cmd.Context(), http.MethodPost, servicesPath(dep, args[0], "ports", args[1], "public"), body, &res); err != nil {
 				return err
+			}
+			if pick(res, "previousPortTaken") == "true" {
+				if prev := pick(res, "previousPort"); prev != "" {
+					output.Warnf("port %s was taken while this port was private, so it got a new number", prev)
+				} else {
+					output.Warnf("the previous port number was taken while this port was private, so it got a new number")
+				}
 			}
 			if host, port := pick(res, "host"), pick(res, "port"); host != "" && port != "" {
 				output.Successf("port %s publicly reachable at %s:%s", args[1], host, port)
@@ -392,6 +407,7 @@ func servicePortPublicEnableCmd() *cobra.Command {
 		},
 	}
 	serviceDeploymentFlag(c, &deployment)
+	c.Flags().IntVar(&publicPort, "port", 0, "public port number to use, when the instance lets you choose (inside its allowed range)")
 	return c
 }
 
@@ -410,10 +426,15 @@ func servicePortPublicDisableCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := cl.Send(cmd.Context(), http.MethodDelete, servicesPath(dep, args[0], "ports", args[1], "public"), nil, nil); err != nil {
+			var res map[string]any
+			if err := cl.Send(cmd.Context(), http.MethodDelete, servicesPath(dep, args[0], "ports", args[1], "public"), nil, &res); err != nil {
 				return err
 			}
-			output.Successf("disabled public exposure for port %s", args[1])
+			if kept := pick(res, "reservedPort"); kept != "" {
+				output.Successf("disabled public exposure for port %s, keeping %s for when it is public again", args[1], kept)
+			} else {
+				output.Successf("disabled public exposure for port %s", args[1])
+			}
 			return nil
 		},
 	}
