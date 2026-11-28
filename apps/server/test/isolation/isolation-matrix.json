@@ -964,6 +964,15 @@
     "bodyIds": [],
     "unseeded": []
   },
+  "GET /admin/instance-settings/public-ports": {
+    "class": "superadmin",
+    "auth": "superadmin",
+    "handler": "InstanceSettingsController.getPublicPorts",
+    "params": [],
+    "queryIds": [],
+    "bodyIds": [],
+    "unseeded": []
+  },
   "GET /admin/instance-settings/resource-limits": {
     "class": "superadmin",
     "auth": "superadmin",
@@ -3914,6 +3923,15 @@
     "class": "superadmin",
     "auth": "superadmin",
     "handler": "InstanceSettingsController.setPublicIpSharing",
+    "params": [],
+    "queryIds": [],
+    "bodyIds": [],
+    "unseeded": []
+  },
+  "PATCH /admin/instance-settings/public-ports": {
+    "class": "superadmin",
+    "auth": "superadmin",
+    "handler": "InstanceSettingsController.setPublicPorts",
     "params": [],
     "queryIds": [],
     "bodyIds": [],

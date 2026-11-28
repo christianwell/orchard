@@ -1079,20 +1079,43 @@ export const attachments: Record<`${string} /${string}`, RouteAttachment> = {
   'POST /deployments/:deploymentId/services/:serviceId/ports/:portId/public': {
     summary: 'Expose a service port on the public IP',
     scope: 'deploy',
+    request: z.object({
+      port: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          'Public port number to use. Only accepted when the instance lets people choose port numbers, and must be inside its allowed range (instance features publicPortRange). Leave it out for a free port, or, when the instance keeps port numbers, the number this port had when it was last public.'
+        )
+    }),
     response: z
       .object({
         enabled: z.boolean(),
         host: z.string(),
         ip: z.string(),
         port: z.number(),
-        protocol: z.string()
+        protocol: z.string(),
+        previousPortTaken: z
+          .boolean()
+          .optional()
+          .describe('The number this port had before was taken, so it got a new one'),
+        previousPort: z.number().optional()
       })
       .passthrough()
   },
   'DELETE /deployments/:deploymentId/services/:serviceId/ports/:portId/public': {
     summary: 'Remove the public exposure of a service port',
     scope: 'deploy',
-    response: z.object({ enabled: z.boolean() }).passthrough()
+    response: z
+      .object({
+        enabled: z.boolean(),
+        reservedPort: z
+          .number()
+          .nullable()
+          .optional()
+          .describe('The number kept for this port until it is made public again')
+      })
+      .passthrough()
   },
   'POST /deployments/:id/ingresses': {
     summary: 'Create an ingress for a deployment',

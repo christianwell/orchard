@@ -1472,6 +1472,79 @@
         ]
       }
     },
+    "/admin/instance-settings/public-ports": {
+      "get": {
+        "description": "Auth: superadmin",
+        "operationId": "admin_instance_settings_public_ports_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "GET /admin/instance-settings/public-ports",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Auth: superadmin",
+        "operationId": "admin_instance_settings_public_ports_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {},
+                "properties": {},
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "properties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "PATCH /admin/instance-settings/public-ports",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/instance-settings/resource-limits": {
       "get": {
         "description": "Auth: superadmin",
@@ -19775,6 +19848,13 @@
                   "properties": {
                     "enabled": {
                       "type": "boolean"
+                    },
+                    "reservedPort": {
+                      "description": "The number kept for this port until it is made public again",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -19833,8 +19913,12 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": {},
-                "properties": {},
+                "properties": {
+                  "port": {
+                    "description": "Public port number to use. Only accepted when the instance lets people choose port numbers, and must be inside its allowed range (instance features publicPortRange). Leave it out for a free port, or, when the instance keeps port numbers, the number this port had when it was last public.",
+                    "type": "integer"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -19858,6 +19942,13 @@
                     },
                     "port": {
                       "type": "number"
+                    },
+                    "previousPort": {
+                      "type": "number"
+                    },
+                    "previousPortTaken": {
+                      "description": "The number this port had before was taken, so it got a new one",
+                      "type": "boolean"
                     },
                     "protocol": {
                       "type": "string"

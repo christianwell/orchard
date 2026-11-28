@@ -14,7 +14,8 @@ import {
   Optional,
   OnModuleInit,
   OnModuleDestroy,
-  HttpException
+  HttpException,
+  ConflictException
 } from '@nestjs/common';
 import { Prisma, ServiceType } from '@prisma/client';
 import type * as k8s from '@kubernetes/client-node';
@@ -31,7 +32,7 @@ import {
   certificateStatusFrom
 } from '../kubernetes/k8s-network.service';
 import { snapshotPublicPortState, publicPortKey } from '../kubernetes/port-utils';
-import { UNKNOWN_PUBLIC_ENDPOINT } from '../kubernetes/public-endpoint';
+import { UNKNOWN_PUBLIC_ENDPOINT, isPortCollision } from '../kubernetes/public-endpoint';
 import { resolvePullPolicy } from '../kubernetes/trusted-images';
 import {
   deviceClasses,
@@ -61,6 +62,10 @@ import {
 } from '../auth/request-context';
 import { AuditService, type AuditMetadataValue } from '../audit/audit.service';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
+import {
+  DEFAULT_PUBLIC_PORT_RANGE,
+  InstanceSettingsService
+} from '../instance-settings/instance-settings.service';
 import { LeaderElectionService } from '../events/leader-election.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ProjectAccessService } from './project-access.service';
@@ -226,7 +231,8 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
     private readonly releases: ReleasesService,
     @Optional() private readonly buildJobInformer?: BuildJobInformerService,
     @Optional() private readonly checkpoints?: DatabaseCheckpointsService,
-    @Optional() private readonly registryPrune?: RegistryPruneService
+    @Optional() private readonly registryPrune?: RegistryPruneService,
+    @Optional() private readonly instanceSettings?: InstanceSettingsService
   ) {}
 
   async runQueuedBuild(run: {
@@ -4367,6 +4373,7 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       string,
       { publicEnabled: boolean; publicPort: number | null; targetPort: number; protocol: string }
     >();
+    const priorReserved = new Map<string, number>();
     if (portsPayload) {
       for (const p of service.ports) {
         if (p.publicEnabled && p.publicPort) {
@@ -4378,6 +4385,12 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
           };
           priorPublic.set(publicKey({ port: p.port, protocol: p.protocol }), entry);
           if (p.name) priorPublic.set(publicKey(p), entry);
+        } else if (p.reservedPublicPort) {
+          priorReserved.set(
+            publicKey({ port: p.port, protocol: p.protocol }),
+            p.reservedPublicPort
+          );
+          if (p.name) priorReserved.set(publicKey(p), p.reservedPublicPort);
         }
       }
     }
@@ -4413,11 +4426,13 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
         if (resolvedPorts.length > 0) {
           await tx.servicePort.createMany({
             data: resolvedPorts.map((port) => {
-              const prior =
-                priorPublic.get(
-                  publicKey({ name: port.name, port: port.servicePort, protocol: port.protocol })
-                ) ??
-                priorPublic.get(publicKey({ port: port.servicePort, protocol: port.protocol }));
+              const named = publicKey({
+                name: port.name,
+                port: port.servicePort,
+                protocol: port.protocol
+              });
+              const numbered = publicKey({ port: port.servicePort, protocol: port.protocol });
+              const prior = priorPublic.get(named) ?? priorPublic.get(numbered);
               return {
                 serviceId: service.id,
                 name: port.name,
@@ -4426,7 +4441,10 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
                 protocol: port.protocol,
                 nodePort: port.nodePort,
                 publicEnabled: prior ? prior.publicEnabled : false,
-                publicPort: prior ? prior.publicPort : null
+                publicPort: prior ? prior.publicPort : null,
+                reservedPublicPort: prior
+                  ? null
+                  : (priorReserved.get(named) ?? priorReserved.get(numbered) ?? null)
               };
             })
           });
@@ -4745,6 +4763,12 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
     };
 
     const priorPublic = snapshotPublicPortState(service.ports);
+    const priorReserved = new Map<string, number>();
+    for (const p of service.ports) {
+      if (!p.publicEnabled && p.reservedPublicPort) {
+        priorReserved.set(publicPortKey(p.port, p.protocol), p.reservedPublicPort);
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.service.update({
@@ -4766,7 +4790,8 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       if (normalizedPorts.length > 0) {
         await tx.servicePort.createMany({
           data: normalizedPorts.map((port) => {
-            const prior = priorPublic.get(publicPortKey(port.servicePort, port.protocol));
+            const key = publicPortKey(port.servicePort, port.protocol);
+            const prior = priorPublic.get(key);
             return {
               serviceId: service.id,
               name: port.name,
@@ -4775,7 +4800,8 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
               protocol: port.protocol,
               nodePort: port.nodePort,
               publicEnabled: prior ? prior.publicEnabled : false,
-              publicPort: prior ? prior.publicPort : null
+              publicPort: prior ? prior.publicPort : null,
+              reservedPublicPort: prior ? null : (priorReserved.get(key) ?? null)
             };
           })
         });
@@ -5541,18 +5567,31 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async pickFreePublicDeploymentPort(ip: string): Promise<number> {
+  private async takenPublicPorts(
+    ip: string,
+    opts: { reservations: boolean; exceptPortId: string }
+  ): Promise<Set<number>> {
     const dbPortsRaw = await this.prisma.database.findMany({
       where: { publicIp: ip, publicPort: { not: null } },
       select: { publicPort: true }
     });
     const svcPortsRaw = await this.prisma.servicePort.findMany({
-      where: { publicEnabled: true, publicPort: { not: null } },
+      where: { publicEnabled: true, publicPort: { not: null }, id: { not: opts.exceptPortId } },
       select: { publicPort: true }
     });
     const taken = new Set<number>();
     for (const r of dbPortsRaw) if (typeof r.publicPort === 'number') taken.add(r.publicPort);
     for (const r of svcPortsRaw) if (typeof r.publicPort === 'number') taken.add(r.publicPort);
+
+    if (opts.reservations) {
+      const reserved = await this.prisma.servicePort.findMany({
+        where: { reservedPublicPort: { not: null }, id: { not: opts.exceptPortId } },
+        select: { reservedPublicPort: true }
+      });
+      for (const r of reserved) {
+        if (typeof r.reservedPublicPort === 'number') taken.add(r.reservedPublicPort);
+      }
+    }
 
     try {
       const live = await this.k8sNetwork.listInUsePortsOnIp(ip);
@@ -5560,7 +5599,10 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
     } catch (e: any) {
       console.error(`[Deployment/public] Failed to list in-use ports on ${ip}: ${e?.message}`);
     }
+    return taken;
+  }
 
+  private pickFreePublicDeploymentPort(taken: Set<number>): number {
     const MIN = 30000;
     const MAX = 32767;
     for (let i = 0; i < 200; i++) {
@@ -5568,6 +5610,19 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       if (!taken.has(port)) return port;
     }
     throw new BadRequestException("Couldn't find a free public port after 200 attempts");
+  }
+
+  private async instancePublicPortSettings() {
+    const settings = this.instanceSettings;
+    if (!settings) {
+      return { keep: false, choice: false, range: DEFAULT_PUBLIC_PORT_RANGE };
+    }
+    const [keep, choice, range] = await Promise.all([
+      settings.isPublicPortKeepEnabled(),
+      settings.isPublicPortChoiceEnabled(),
+      settings.getPublicPortRange()
+    ]);
+    return { keep, choice, range };
   }
 
   private async syncPublicDeploymentNetworkPolicy(
@@ -5598,7 +5653,8 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
     serviceId: string,
     portId: string,
     clerkId: string,
-    userData?: any
+    userData?: any,
+    options: { port?: unknown } = {}
   ) {
     const { user, port, deployment } = await this.access.assertServicePortEditor(
       deploymentId,
@@ -5623,14 +5679,71 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    const requested =
+      options.port === undefined || options.port === null || options.port === ''
+        ? null
+        : options.port;
+
     if (port.publicEnabled && port.publicPort) {
+      if (requested !== null && Number(requested) !== port.publicPort) {
+        throw new ConflictException(
+          `This port is already public on ${port.publicPort}. Make it private first to change its number.`
+        );
+      }
       const host = this.k8sNetwork.publicDeploymentBaseDomain();
-      return { enabled: true, host, ip, port: port.publicPort, protocol: port.protocol };
+      return {
+        enabled: true,
+        host,
+        ip,
+        port: port.publicPort,
+        protocol: port.protocol,
+        previousPortTaken: false
+      };
+    }
+
+    const settings = await this.instancePublicPortSettings();
+    let chosen: number | null = null;
+    if (requested !== null) {
+      if (!settings.choice) {
+        throw new BadRequestException(
+          'Choosing a public port number is turned off on this instance. Leave the number out to get a free port.'
+        );
+      }
+      const n = typeof requested === 'string' ? Number(requested.trim()) : requested;
+      if (
+        typeof n !== 'number' ||
+        !Number.isInteger(n) ||
+        n < settings.range.min ||
+        n > settings.range.max
+      ) {
+        throw new BadRequestException(
+          `Pick a port from ${settings.range.min} to ${settings.range.max}.`
+        );
+      }
+      chosen = n;
     }
 
     await assertOrgCanExposePublicPort(this.prisma, deployment.project.organizationId);
 
-    const publicPort = await this.pickFreePublicDeploymentPort(ip);
+    const taken = await this.takenPublicPorts(ip, {
+      reservations: settings.keep,
+      exceptPortId: port.id
+    });
+
+    let publicPort: number;
+    let previousPortTaken = false;
+    const previousPort = settings.keep ? (port.reservedPublicPort ?? null) : null;
+    if (chosen !== null) {
+      if (taken.has(chosen)) {
+        throw new ConflictException('That port is already in use on this address. Pick another.');
+      }
+      publicPort = chosen;
+    } else if (previousPort !== null && !taken.has(previousPort)) {
+      publicPort = previousPort;
+    } else {
+      previousPortTaken = previousPort !== null;
+      publicPort = this.pickFreePublicDeploymentPort(taken);
+    }
 
     await this.k8sNetwork.exposeDeploymentPortPublic({
       namespace: deployment.namespace,
@@ -5643,7 +5756,7 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
 
     await this.prisma.servicePort.update({
       where: { id: port.id },
-      data: { publicEnabled: true, publicPort }
+      data: { publicEnabled: true, publicPort, reservedPublicPort: null }
     });
 
     await this.syncPublicDeploymentNetworkPolicy(
@@ -5662,11 +5775,25 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       targetType: 'service_port',
       targetId: port.id,
       targetLabel: `${deployment.name}:${port.targetPort}`,
-      metadata: { publicPort, protocol: port.protocol, ip }
+      metadata: {
+        publicPort,
+        protocol: port.protocol,
+        ip,
+        ...(chosen !== null ? { chosen: true } : {}),
+        ...(previousPortTaken ? { previousPort } : {})
+      }
     });
 
     const host = this.k8sNetwork.publicDeploymentBaseDomain();
-    return { enabled: true, host, ip, port: publicPort, protocol: port.protocol };
+    return {
+      enabled: true,
+      host,
+      ip,
+      port: publicPort,
+      protocol: port.protocol,
+      previousPortTaken,
+      ...(previousPortTaken ? { previousPort } : {})
+    };
   }
 
   async disableServicePortPublic(
@@ -5684,6 +5811,11 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       userData
     );
     const previousPublicPort = port.publicPort;
+    const { keep } = await this.instancePublicPortSettings();
+    let reservedPort: number | null = null;
+    if (keep && port.publicEnabled && port.publicPort) {
+      reservedPort = (await this.collidedOnServer(deployment, port)) ? null : port.publicPort;
+    }
 
     if (port.publicEnabled && port.publicPort) {
       try {
@@ -5700,7 +5832,11 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
 
     await this.prisma.servicePort.update({
       where: { id: port.id },
-      data: { publicEnabled: false, publicPort: null }
+      data: {
+        publicEnabled: false,
+        publicPort: null,
+        ...(reservedPort !== null ? { reservedPublicPort: reservedPort } : {})
+      }
     });
 
     await this.syncPublicDeploymentNetworkPolicy(
@@ -5719,10 +5855,28 @@ export class DeploymentsService implements OnModuleInit, OnModuleDestroy {
       targetType: 'service_port',
       targetId: port.id,
       targetLabel: `${deployment.name}:${port.targetPort}`,
-      metadata: { previousPublicPort, protocol: port.protocol }
+      metadata: { previousPublicPort, protocol: port.protocol, reservedPort }
     });
 
-    return { enabled: false };
+    return { enabled: false, reservedPort };
+  }
+
+  private async collidedOnServer(
+    deployment: { namespace: string; name: string },
+    port: { publicPort: number | null; protocol: string }
+  ): Promise<boolean> {
+    if (!port.publicPort) return false;
+    const name = this.k8sNetwork.publicDeploymentServiceName(
+      deployment.name,
+      port.publicPort,
+      port.protocol ?? 'TCP'
+    );
+    try {
+      const statuses = await this.k8sNetwork.publicEndpointStatuses(deployment.namespace, [name]);
+      return isPortCollision(statuses.get(name));
+    } catch {
+      return false;
+    }
   }
 
   /** Load the shared vars of a deployment's environment (empty if none). */

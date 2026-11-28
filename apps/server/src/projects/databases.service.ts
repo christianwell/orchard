@@ -3003,6 +3003,22 @@ export class DatabasesService {
 
   private readonly PUBLIC_PORT_MAX = 32767;
 
+  private async reservedAppPorts(): Promise<number[]> {
+    try {
+      const settings = this.moduleRef?.get(InstanceSettingsService, { strict: false });
+      if (!(await settings?.isPublicPortKeepEnabled())) return [];
+      const rows = await this.prisma.servicePort.findMany({
+        where: { reservedPublicPort: { not: null } },
+        select: { reservedPublicPort: true }
+      });
+      return rows
+        .map((r) => r.reservedPublicPort)
+        .filter((n): n is number => typeof n === 'number');
+    } catch {
+      return [];
+    }
+  }
+
   private async pickFreePublicPort(ip: string): Promise<number> {
     const dbPortsRaw = await this.prisma.database.findMany({
       where: { publicIp: ip, publicPort: { not: null } },
@@ -3018,6 +3034,7 @@ export class DatabasesService {
     } catch (e: any) {
       console.error(`[DB/public] Failed to list in-use ports on ${ip}: ${e?.message}`);
     }
+    for (const port of await this.reservedAppPorts()) livePorts.add(port);
 
     for (let i = 0; i < 200; i++) {
       const port =

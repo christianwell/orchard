@@ -24,6 +24,53 @@ export const SSO_ENFORCED_ENV = 'SSO_ENFORCED';
 export const PUBLIC_IP_SHARING_KEY = 'public_ip_sharing';
 export const PUBLIC_IP_SHARING_ENV = 'PUBLIC_IP_SHARING';
 
+export const PUBLIC_PORT_KEEP_KEY = 'public_port_keep';
+export const PUBLIC_PORT_KEEP_ENV = 'PUBLIC_PORT_KEEP';
+export const PUBLIC_PORT_CHOICE_KEY = 'public_port_choice';
+export const PUBLIC_PORT_CHOICE_ENV = 'PUBLIC_PORT_CHOICE';
+export const PUBLIC_PORT_RANGE_KEY = 'public_port_range';
+export const PUBLIC_PORT_RANGE_ENV = 'PUBLIC_PORT_RANGE';
+
+export interface PortRange {
+  min: number;
+  max: number;
+}
+
+export const DEFAULT_PUBLIC_PORT_RANGE: PortRange = { min: 30000, max: 32767 };
+
+export function parsePortRange(raw: unknown): PortRange | null {
+  if (raw && typeof raw === 'object') {
+    const { min, max } = raw as { min?: unknown; max?: unknown };
+    return validPortRange(Number(min), Number(max));
+  }
+  if (typeof raw !== 'string') return null;
+  const match = raw.trim().match(/^(\d{1,5})\s*-\s*(\d{1,5})$/);
+  if (!match) return null;
+  return validPortRange(Number(match[1]), Number(match[2]));
+}
+
+function validPortRange(min: number, max: number): PortRange | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+  if (!ok(min) || !ok(max) || min > max) return null;
+  return { min, max };
+}
+
+export function formatPortRange(range: PortRange): string {
+  return `${range.min}-${range.max}`;
+}
+
+export interface PublicPortsState {
+  keep: ToggleState;
+  choice: ToggleState;
+  range: {
+    value: PortRange;
+    dbValue: PortRange | null;
+    envOverride: PortRange | null;
+    pinned: boolean;
+    default: PortRange;
+  };
+}
+
 export const IDP_AUTO_CREATE_ORGS_KEY = 'idp_auto_create_orgs';
 export const IDP_AUTO_CREATE_ORGS_ENV = 'IDP_AUTO_CREATE_ORGS';
 export const IDP_SUPERADMIN_PROVIDER_KEY = 'idp_superadmin_provider_id';
@@ -286,6 +333,69 @@ export class InstanceSettingsService implements OnModuleInit {
   async setPublicIpSharing(value: boolean): Promise<void> {
     this.assertUnlocked(PUBLIC_IP_SHARING_ENV);
     await this.setBool(PUBLIC_IP_SHARING_KEY, value);
+  }
+
+  isPublicPortKeepEnabled(): Promise<boolean> {
+    return this.resolveBool(PUBLIC_PORT_KEEP_KEY, PUBLIC_PORT_KEEP_ENV, true);
+  }
+
+  isPublicPortChoiceEnabled(): Promise<boolean> {
+    return this.resolveBool(PUBLIC_PORT_CHOICE_KEY, PUBLIC_PORT_CHOICE_ENV, false);
+  }
+
+  private readonly badPortRanges = new Set<string>();
+
+  private readPortRange(raw: string | null | undefined, source: string): PortRange | null {
+    if (raw === null || raw === undefined || raw.trim() === '') return null;
+    const parsed = parsePortRange(raw);
+    if (parsed) return parsed;
+    const key = `${source}:${raw}`;
+    if (!this.badPortRanges.has(key)) {
+      this.badPortRanges.add(key);
+      this.logger.warn(
+        `Ignoring public port range "${raw}" from ${source}: expected "min-max" with ports from 1 to 65535. Using ${formatPortRange(DEFAULT_PUBLIC_PORT_RANGE)}.`
+      );
+    }
+    return null;
+  }
+
+  private async portRangeState(): Promise<PublicPortsState['range']> {
+    const envRaw = process.env[PUBLIC_PORT_RANGE_ENV];
+    const pinned = Boolean(envRaw && envRaw.trim());
+    const envOverride = this.readPortRange(envRaw, PUBLIC_PORT_RANGE_ENV);
+    const dbValue = this.readPortRange(await this.getRaw(PUBLIC_PORT_RANGE_KEY), 'the database');
+    const value = pinned
+      ? (envOverride ?? DEFAULT_PUBLIC_PORT_RANGE)
+      : (dbValue ?? DEFAULT_PUBLIC_PORT_RANGE);
+    return { value, dbValue, envOverride, pinned, default: DEFAULT_PUBLIC_PORT_RANGE };
+  }
+
+  async getPublicPortRange(): Promise<PortRange> {
+    return (await this.portRangeState()).value;
+  }
+
+  async getPublicPortsState(): Promise<PublicPortsState> {
+    const [keep, choice, range] = await Promise.all([
+      this.toggleState(PUBLIC_PORT_KEEP_KEY, PUBLIC_PORT_KEEP_ENV, true),
+      this.toggleState(PUBLIC_PORT_CHOICE_KEY, PUBLIC_PORT_CHOICE_ENV, false),
+      this.portRangeState()
+    ]);
+    return { keep, choice, range };
+  }
+
+  async setPublicPorts(patch: { keep?: boolean; choice?: boolean; range?: PortRange }) {
+    if (patch.keep !== undefined) this.assertUnlocked(PUBLIC_PORT_KEEP_ENV);
+    if (patch.choice !== undefined) this.assertUnlocked(PUBLIC_PORT_CHOICE_ENV);
+    const envRange = process.env[PUBLIC_PORT_RANGE_ENV];
+    if (patch.range !== undefined && envRange && envRange.trim()) {
+      throw new ConflictException(
+        `This is pinned by the ${PUBLIC_PORT_RANGE_ENV} environment variable. Unset it to change this here.`
+      );
+    }
+    if (patch.keep !== undefined) await this.setBool(PUBLIC_PORT_KEEP_KEY, patch.keep);
+    if (patch.choice !== undefined) await this.setBool(PUBLIC_PORT_CHOICE_KEY, patch.choice);
+    if (patch.range !== undefined)
+      await this.set(PUBLIC_PORT_RANGE_KEY, formatPortRange(patch.range));
   }
 
   isSsoEnforced(): Promise<boolean> {

@@ -20,6 +20,11 @@ export const SERVICELB_NAME_LABEL = 'svccontroller.k3s.cattle.io/svcname';
 export const SERVICELB_NAMESPACE_LABEL = 'svccontroller.k3s.cattle.io/svcnamespace';
 export const NO_BALANCER_AFTER_MS = 5 * 60 * 1000;
 const REASON_MAX = 220;
+const PORT_IN_USE = 'is already in use on the server';
+
+export function isPortCollision(status: PublicEndpointStatus | null | undefined): boolean {
+  return status?.state === 'failed' && Boolean(status.reason?.includes(PORT_IN_USE));
+}
 
 export const UNKNOWN_PUBLIC_ENDPOINT: PublicEndpointStatus = {
   state: 'unknown',
@@ -102,8 +107,8 @@ function unschedulableBalancer(service: k8s.V1Service, pods: k8s.V1Pod[]): strin
     if (/free ports|port.*(in use|conflict)/i.test(message)) {
       const port = service.spec?.ports?.[0]?.port;
       return port
-        ? `Port ${port} is already in use on the server, so the load balancer cannot listen on it.`
-        : 'The port is already in use on the server, so the load balancer cannot listen on it.';
+        ? `Port ${port} ${PORT_IN_USE}, so the load balancer cannot listen on it.`
+        : `The port ${PORT_IN_USE}, so the load balancer cannot listen on it.`;
     }
     return withDetail('The load balancer cannot start', message);
   }

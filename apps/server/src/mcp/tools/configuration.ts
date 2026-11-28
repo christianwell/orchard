@@ -619,17 +619,26 @@ To change whether a service is external use \`set_service_exposure\`, not this.`
     'set_service_port_public',
     {
       description:
-        'Expose or unexpose a single port on a service, for the case where a service carries several ports and only some should be reachable from outside. To expose the whole service use `set_service_exposure`.',
+        'Expose or unexpose a single port on a service, for the case where a service carries several ports and only some should be reachable from outside. To expose the whole service use `set_service_exposure`. By default a port keeps its public number while it is private and gets it back when exposed again; if another app took it meanwhile, the reply has `previousPortTaken: true` and the new number in `port`.',
       inputSchema: {
         deploymentId: z.guid().describe('The deployment UUID'),
         serviceId: z.guid().describe('The service UUID (from list_services)'),
         portId: z.guid().describe('The port UUID (from list_services)'),
-        public: z.boolean().describe('true to expose this port, false to take it private')
+        public: z.boolean().describe('true to expose this port, false to take it private'),
+        port: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'Public port number to expose on, only with public=true. The instance admin has to allow choosing port numbers, and the number must be inside the allowed range (default 30000-32767); otherwise the call fails and says why. Leave it out for a free port.'
+          )
       }
     },
-    async ({ deploymentId, serviceId, portId, public: isPublic }) => {
+    async ({ deploymentId, serviceId, portId, public: isPublic, port }) => {
       const route = path`/deployments/${deploymentId}/services/${serviceId}/ports/${portId}/public`;
-      const result = isPublic ? await client.post(route) : await client.delete(route);
+      const result = isPublic
+        ? await client.post(route, port === undefined ? undefined : { port })
+        : await client.delete(route);
       return json(result);
     }
   );

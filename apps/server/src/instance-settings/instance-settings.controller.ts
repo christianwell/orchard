@@ -4,7 +4,9 @@ import {
   FAST_BUILDER_ROUTINGS,
   InstanceSettingsService,
   parseFastBuilderRouting,
-  type DatabaseToggle
+  parsePortRange,
+  type DatabaseToggle,
+  type PortRange
 } from './instance-settings.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { FirecrackerClient } from '../docker/fc/fc-client';
@@ -60,6 +62,29 @@ export class InstanceSettingsController {
   async setPublicIpSharing(@Body() body: { enabled?: boolean }) {
     await this.settings.setPublicIpSharing(Boolean(body?.enabled));
     return this.settings.getPublicIpSharingState();
+  }
+
+  @Get('public-ports')
+  async getPublicPorts() {
+    return this.settings.getPublicPortsState();
+  }
+
+  @Patch('public-ports')
+  async setPublicPorts(@Body() body: { keep?: unknown; choice?: unknown; range?: unknown }) {
+    const patch: { keep?: boolean; choice?: boolean; range?: PortRange } = {};
+    if (body?.keep !== undefined) patch.keep = Boolean(body.keep);
+    if (body?.choice !== undefined) patch.choice = Boolean(body.choice);
+    if (body?.range !== undefined) {
+      const range = parsePortRange(body.range);
+      if (!range) {
+        throw new BadRequestException(
+          'The range must look like 30000-32767, with ports from 1 to 65535 and the first no higher than the second.'
+        );
+      }
+      patch.range = range;
+    }
+    await this.settings.setPublicPorts(patch);
+    return this.settings.getPublicPortsState();
   }
 
   @Get('databases')
