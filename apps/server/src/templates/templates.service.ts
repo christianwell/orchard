@@ -838,6 +838,7 @@ export class TemplatesService implements OnModuleInit, OnModuleDestroy {
             displayName: true,
             status: true,
             buildStatus: true,
+            icon: true,
             image: true
           }
         },
