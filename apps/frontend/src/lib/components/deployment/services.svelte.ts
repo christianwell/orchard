@@ -287,13 +287,25 @@ export class ServicesController {
 		}
 	}
 
-	async togglePortPublic(serviceId: string, portId: string, currentlyEnabled: boolean) {
+	async togglePortPublic(
+		serviceId: string,
+		portId: string,
+		currentlyEnabled: boolean,
+		publicPort: number | null = null
+	): Promise<boolean> {
 		this.portPublicBusyId = portId;
 		try {
 			const method = currentlyEnabled ? 'DELETE' : 'POST';
+			const withPort = !currentlyEnabled && publicPort !== null;
 			const response = await apiFetch(
 				`/apiv1/deployments/${this.#deps.deploymentId()}/services/${serviceId}/ports/${portId}/public`,
-				{ method }
+				withPort
+					? {
+							method,
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ port: publicPort })
+						}
+					: { method }
 			);
 			if (!response.ok) {
 				const data = await response.json().catch(() => ({}));
@@ -301,20 +313,35 @@ export class ServicesController {
 			}
 			const res = await response.json();
 			await this.#deps.refetch();
-			toasts.add({
-				title: currentlyEnabled ? 'Port is private' : 'Port is public',
-				description:
-					!currentlyEnabled && res?.host && res?.port
-						? `Address ${res.host}:${res.port}`
-						: undefined,
-				color: 'success'
-			});
+			if (!currentlyEnabled && res?.previousPortTaken) {
+				toasts.add({
+					title: res.previousPort
+						? `Port ${res.previousPort} was taken`
+						: 'The old port number was taken',
+					description: `Something else got it while this port was private, so it's now on ${res.host}:${res.port}.`,
+					color: 'warning'
+				});
+			} else {
+				toasts.add({
+					title: currentlyEnabled ? 'Port is private' : 'Port is public',
+					description: currentlyEnabled
+						? res?.reservedPort
+							? `It keeps port ${res.reservedPort} for when it's public again.`
+							: undefined
+						: res?.host && res?.port
+							? `Address ${res.host}:${res.port}`
+							: undefined,
+					color: 'success'
+				});
+			}
+			return true;
 		} catch (e) {
 			toasts.add({
 				title: "Couldn't change public access",
 				description: e instanceof Error ? e.message : 'Try again.',
 				color: 'error'
 			});
+			return false;
 		} finally {
 			this.portPublicBusyId = null;
 		}

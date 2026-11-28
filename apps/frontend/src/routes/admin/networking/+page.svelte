@@ -5,6 +5,7 @@
 	import TunnelCard from '$lib/components/admin/TunnelCard.svelte';
 	import DomainVerificationToggle from '$lib/components/admin/DomainVerificationToggle.svelte';
 	import PublicIpSharingToggle from '$lib/components/admin/PublicIpSharingToggle.svelte';
+	import PublicPortsSettings from '$lib/components/admin/PublicPortsSettings.svelte';
 	import AddressesCard from '$lib/components/admin/AddressesCard.svelte';
 	import type { SetupOverview } from '$lib/components/setup/setup-overview';
 	import type { DnsReport } from '$lib/components/admin/DnsStatusCard.svelte';
@@ -128,6 +129,8 @@
 <AddressesCard {overview} />
 
 <PublicIpSharingToggle />
+
+<PublicPortsSettings />
 
 <DomainVerificationToggle />
 

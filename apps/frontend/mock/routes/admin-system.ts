@@ -565,6 +565,40 @@ export function adminSystemRoutes(r: Router, { store }: MockContext) {
 		return ipSharingView();
 	});
 
+	const publicPortsView = () => {
+		const { keep, choice, range } = store.publicPorts;
+		return {
+			keep: { enabled: keep, dbValue: keep, envOverride: null },
+			choice: { enabled: choice, dbValue: choice, envOverride: null },
+			range: {
+				value: range,
+				dbValue: range,
+				envOverride: null,
+				pinned: false,
+				default: { min: 30000, max: 32767 }
+			}
+		};
+	};
+	r.get('/admin/instance-settings/public-ports', () => publicPortsView());
+	r.patch('/admin/instance-settings/public-ports', ({ body }) => {
+		if (body?.range !== undefined) {
+			const min = Number(body.range?.min);
+			const max = Number(body.range?.max);
+			const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+			if (!ok(min) || !ok(max) || min > max) {
+				return reply(400, {
+					statusCode: 400,
+					message:
+						'The range must look like 30000-32767, with ports from 1 to 65535 and the first no higher than the second.'
+				});
+			}
+			store.publicPorts.range = { min, max };
+		}
+		if (body?.keep !== undefined) store.publicPorts.keep = Boolean(body.keep);
+		if (body?.choice !== undefined) store.publicPorts.choice = Boolean(body.choice);
+		return publicPortsView();
+	});
+
 	const buildCache = {
 		settings: { enabled: true, maxGiB: 20 as number | null, maxAgeDays: 14 },
 		tenants: [

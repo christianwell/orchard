@@ -3,7 +3,8 @@
 	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 	import type { Service, ServiceFormState, ServicePortForm } from '$lib/types/deployment';
 	import { Plug } from 'lucide-svelte';
-	import { Alert, Button, Modal, ModalIntro } from '$lib/components/ui';
+	import { Alert, Button, Field, Input, Modal, ModalIntro } from '$lib/components/ui';
+	import { publicPortOptions } from '$lib/stores';
 	import DomainsCard from './network/DomainsCard.svelte';
 	import PortsCard from './network/PortsCard.svelte';
 	import DomainModal from './network/DomainModal.svelte';
@@ -101,7 +102,12 @@
 		onSaveServicePorts: (serviceId: string) => void;
 		onDeleteService: (serviceId: string) => void;
 		onToggleServiceEdit: (service: Service) => void;
-		onTogglePortPublic: (serviceId: string, portId: string, currentlyEnabled: boolean) => void;
+		onTogglePortPublic: (
+			serviceId: string,
+			portId: string,
+			currentlyEnabled: boolean,
+			publicPort?: number | null
+		) => unknown;
 		onResetNewServiceForm: () => void;
 		onUpdateNewServicePort: (index: number, changes: Partial<ServicePortForm>) => void;
 		onUpdateServiceEditPort: (
@@ -193,10 +199,22 @@
 		return entries.find((e) => e.key === key)?.port.targetPort ?? null;
 	}
 
+	let publicPortText = $state('');
+
+	const publicPortError = $derived.by(() => {
+		const text = publicPortText.trim();
+		if (!text || !$publicPortOptions.choice) return null;
+		const { min, max } = $publicPortOptions.range;
+		const n = /^\d+$/.test(text) ? Number(text) : NaN;
+		if (!Number.isInteger(n) || n < min || n > max) return `Pick a port from ${min} to ${max}.`;
+		return null;
+	});
+
 	function setPublic(entry: PortEntry, on: boolean) {
 		if (!entry.port.id) return;
 		if (on) {
 			openPortFor = entry;
+			publicPortText = '';
 			openPortOpen = true;
 		} else {
 			unexposeFor = entry;
@@ -206,8 +224,11 @@
 
 	function confirmOpenPort() {
 		const entry = openPortFor;
+		if (publicPortError) return;
+		const text = publicPortText.trim();
+		const chosen = $publicPortOptions.choice && text ? Number(text) : null;
 		openPortOpen = false;
-		if (entry?.port.id) onTogglePortPublic(entry.service.id, entry.port.id, false);
+		if (entry?.port.id) onTogglePortPublic(entry.service.id, entry.port.id, false, chosen);
 	}
 
 	const editForm = $derived(editingServiceId ? serviceEditForms[editingServiceId] : undefined);
@@ -347,10 +368,29 @@
 			title="Make port {openPortFor?.port.targetPort ?? ''} public"
 		/>
 		<Alert tone="warning">Anyone on the internet can reach this port.</Alert>
+		{#if $publicPortOptions.choice}
+			<Field
+				label="Port number"
+				for="open-port-number"
+				hint="From {$publicPortOptions.range.min} to {$publicPortOptions.range.max}."
+				error={publicPortError}
+			>
+				<Input
+					id="open-port-number"
+					inputmode="numeric"
+					placeholder="Any free port"
+					error={!!publicPortError}
+					bind:value={publicPortText}
+					onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && confirmOpenPort()}
+				/>
+			</Field>
+		{/if}
 	</div>
 	{#snippet footer()}
 		<Button variant="ghost" onclick={() => (openPortOpen = false)}>Cancel</Button>
-		<Button variant="primary" onclick={confirmOpenPort}>Make public</Button>
+		<Button variant="primary" disabled={!!publicPortError} onclick={confirmOpenPort}>
+			Make public
+		</Button>
 	{/snippet}
 </Modal>
 
@@ -445,7 +485,9 @@
 <ConfirmModal
 	bind:open={unexposeOpen}
 	title="Make port {unexposeFor?.port.targetPort ?? ''} private?"
-	description="Anyone connected loses the connection. Making it public again may give it a new address."
+	description={$publicPortOptions.keep
+		? `Anyone connected loses the connection. It keeps ${unexposeFor?.port.publicPort ? `port ${unexposeFor.port.publicPort}` : 'its port number'} for when you make it public again.`
+		: 'Anyone connected loses the connection. Making it public again may give it a new address.'}
 	confirmLabel="Make private"
 	onconfirm={() =>
 		unexposeFor?.port.id && onTogglePortPublic(unexposeFor.service.id, unexposeFor.port.id, true)}

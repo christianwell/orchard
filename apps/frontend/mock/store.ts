@@ -198,6 +198,15 @@ const PHASES: { step: BuildStep; ms: number; lines: string[] }[] = [
 export class Store {
 	state: MockState;
 	requireDomainProof = false;
+	publicPorts = {
+		keep: true,
+		choice: false,
+		range: { min: 30000, max: 32767 },
+		ports: new Map<
+			string,
+			{ publicEnabled: boolean; publicPort: number | null; reservedPublicPort: number | null }
+		>()
+	};
 	private timers = new Map<string, ReturnType<typeof setTimeout>[]>();
 	private metrics: ReturnType<typeof setInterval>;
 

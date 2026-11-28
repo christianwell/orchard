@@ -12,6 +12,7 @@ export {
 	uploadsEnabled,
 	backupsOnThisServer,
 	emailEnabled,
+	publicPortOptions,
 	type InstanceFeatures
 } from './instance-features';
 export { earlyAccessFlag } from './early-access';

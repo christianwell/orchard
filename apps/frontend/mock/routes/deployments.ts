@@ -174,6 +174,39 @@ function stripMock<T extends { warningLines?: string[] }>(pod: T) {
 	return rest;
 }
 
+const PUBLIC_HOST = 'tcp.orchard.my';
+const MOCK_LIVE_PORTS = new Set([31337]);
+
+function withPublicState<
+	T extends { id: string; publicEnabled: boolean; publicPort: number | null }
+>(store: Store, port: T) {
+	const saved = store.publicPorts.ports.get(port.id);
+	if (!saved) return port;
+	return {
+		...port,
+		publicEnabled: saved.publicEnabled,
+		publicPort: saved.publicPort,
+		publicAddress:
+			saved.publicEnabled && saved.publicPort ? `${PUBLIC_HOST}:${saved.publicPort}` : null,
+		...(saved.publicEnabled
+			? { publicStatus: { state: 'ready', addresses: ['203.0.113.10'], reason: null } }
+			: { publicStatus: undefined })
+	};
+}
+
+function takenPublicPorts(store: Store, exceptId: string) {
+	const taken = new Set(MOCK_LIVE_PORTS);
+	for (const d of store.state.deployments) {
+		for (const p of service(store, d).ports) {
+			if (p.id === exceptId) continue;
+			if (p.publicEnabled && p.publicPort) taken.add(p.publicPort);
+			const reserved = store.publicPorts.ports.get(p.id)?.reservedPublicPort;
+			if (store.publicPorts.keep && reserved) taken.add(reserved);
+		}
+	}
+	return taken;
+}
+
 function service(store: Store, d: MockDeployment) {
 	const ns = namespaceOf(store, d);
 	const internalHost = `${d.name}.${ns}.svc.cluster.local`;
@@ -192,7 +225,7 @@ function service(store: Store, d: MockDeployment) {
 		internalUrl: `http://${internalHost}`,
 		internalUrls: [`http://${internalHost}`, `http://${d.name}`],
 		ports: [
-			{
+			withPublicState(store, {
 				id: uid(`svcport:${d.id}`),
 				serviceId: uid(`svc:${d.id}`),
 				name: 'http',
@@ -207,10 +240,10 @@ function service(store: Store, d: MockDeployment) {
 					? { publicStatus: { state: 'ready', addresses: ['203.0.113.10'], reason: null } }
 					: {}),
 				internalUrl: `http://${internalHost}`
-			},
+			}),
 			...(d.name === 'game-server'
 				? [
-						{
+						withPublicState(store, {
 							id: uid(`svcport:${d.id}:query`),
 							serviceId: uid(`svc:${d.id}`),
 							name: 'query',
@@ -222,7 +255,7 @@ function service(store: Store, d: MockDeployment) {
 							publicPort: null,
 							publicAddress: null,
 							internalUrl: `${internalHost}:27015`
-						}
+						})
 					]
 				: [])
 		],
@@ -1717,6 +1750,107 @@ export function deploymentRoutes(r: Router, { store }: MockContext) {
 	r.delete(
 		'/deployments/:id/services/:sid',
 		withDep((d) => deploymentDetail(store, d))
+	);
+	const portOf = (d: MockDeployment, sid: string, pid: string) =>
+		service(store, d).id === sid ? service(store, d).ports.find((p) => p.id === pid) : undefined;
+
+	r.post(
+		'/deployments/:id/services/:sid/ports/:pid/public',
+		withDep((d, { params, body }) => {
+			const port = portOf(d, params.sid, params.pid);
+			if (!port) return notFound('Port not found');
+			const saved = store.publicPorts.ports.get(port.id) ?? {
+				publicEnabled: port.publicEnabled,
+				publicPort: port.publicPort,
+				reservedPublicPort: null
+			};
+			const requested = body?.port ?? null;
+			if (saved.publicEnabled && saved.publicPort) {
+				return {
+					enabled: true,
+					host: PUBLIC_HOST,
+					ip: '203.0.113.10',
+					port: saved.publicPort,
+					protocol: port.protocol,
+					previousPortTaken: false
+				};
+			}
+			const { keep, choice, range } = store.publicPorts;
+			const taken = takenPublicPorts(store, port.id);
+			let chosen: number | null = null;
+			if (requested !== null) {
+				if (!choice) {
+					return reply(400, {
+						statusCode: 400,
+						message:
+							'Choosing a public port number is turned off on this instance. Leave the number out to get a free port.'
+					});
+				}
+				const n = Number(requested);
+				if (!Number.isInteger(n) || n < range.min || n > range.max) {
+					return reply(400, {
+						statusCode: 400,
+						message: `Pick a port from ${range.min} to ${range.max}.`
+					});
+				}
+				if (taken.has(n)) {
+					return reply(409, {
+						statusCode: 409,
+						message: 'That port is already in use on this address. Pick another.'
+					});
+				}
+				chosen = n;
+			}
+			const previous = keep ? saved.reservedPublicPort : null;
+			let next: number;
+			let previousPortTaken = false;
+			if (chosen !== null) next = chosen;
+			else if (previous !== null && !taken.has(previous)) next = previous;
+			else {
+				previousPortTaken = previous !== null;
+				do next = 30000 + Math.floor(Math.random() * 2768);
+				while (taken.has(next));
+			}
+			store.publicPorts.ports.set(port.id, {
+				publicEnabled: true,
+				publicPort: next,
+				reservedPublicPort: null
+			});
+			changed(d);
+			return {
+				enabled: true,
+				host: PUBLIC_HOST,
+				ip: '203.0.113.10',
+				port: next,
+				protocol: port.protocol,
+				previousPortTaken,
+				...(previousPortTaken ? { previousPort: previous } : {})
+			};
+		})
+	);
+	r.delete(
+		'/deployments/:id/services/:sid/ports/:pid/public',
+		withDep((d, { params }) => {
+			const port = portOf(d, params.sid, params.pid);
+			if (!port) return notFound('Port not found');
+			const saved = store.publicPorts.ports.get(port.id);
+			const current = saved ?? {
+				publicEnabled: port.publicEnabled,
+				publicPort: port.publicPort,
+				reservedPublicPort: null
+			};
+			const reservedPort =
+				store.publicPorts.keep && current.publicEnabled && current.publicPort
+					? current.publicPort
+					: null;
+			store.publicPorts.ports.set(port.id, {
+				publicEnabled: false,
+				publicPort: null,
+				reservedPublicPort: reservedPort ?? current.reservedPublicPort
+			});
+			changed(d);
+			return { enabled: false, reservedPort };
+		})
 	);
 
 	const checks = new Map<string, number>();

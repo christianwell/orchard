@@ -11,6 +11,9 @@ export interface InstanceFeatures {
 	superBuilds: boolean;
 	resourceLimits: 'on' | 'off';
 	fastBuilderRouting: 'all' | 'per_app' | 'off' | 'flag';
+	publicPortKeep: boolean;
+	publicPortChoice: boolean;
+	publicPortRange: { min: number; max: number };
 	devices: { resource: string; label: string; max: number }[];
 	storage: {
 		s3: boolean;
@@ -27,6 +30,8 @@ const STORAGE_DEFAULT: InstanceFeatures['storage'] = {
 	localDeploys: true
 };
 
+const PUBLIC_PORT_RANGE_DEFAULT = { min: 30000, max: 32767 };
+
 const features = writable<InstanceFeatures>({
 	mcp: true,
 	sandboxes: false,
@@ -36,6 +41,9 @@ const features = writable<InstanceFeatures>({
 	superBuilds: false,
 	resourceLimits: 'on',
 	fastBuilderRouting: 'flag',
+	publicPortKeep: true,
+	publicPortChoice: false,
+	publicPortRange: PUBLIC_PORT_RANGE_DEFAULT,
 	devices: [],
 	storage: STORAGE_DEFAULT
 });
@@ -57,6 +65,9 @@ export const instanceFeatures = {
 			superBuilds: false,
 			resourceLimits: 'on' as const,
 			fastBuilderRouting: 'flag' as const,
+			publicPortKeep: true,
+			publicPortChoice: false,
+			publicPortRange: PUBLIC_PORT_RANGE_DEFAULT,
 			devices: [],
 			storage: STORAGE_DEFAULT,
 			...((await response.json()) as Partial<InstanceFeatures>)
@@ -83,4 +94,12 @@ export const emailEnabled = loadedOnUse(derived(features, ($features) => $featur
 
 export const backupsOnThisServer = loadedOnUse(
 	derived(features, ($features) => $features.storage.backups === 'local')
+);
+
+export const publicPortOptions = loadedOnUse(
+	derived(features, ($features) => ({
+		keep: $features.publicPortKeep,
+		choice: $features.publicPortChoice,
+		range: $features.publicPortRange
+	}))
 );
