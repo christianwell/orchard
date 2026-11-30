@@ -14034,7 +14034,7 @@ The rest of license is word for word the text printed under @borewit/text-codec 
 
 ================================================================================
 posthog-js 1.423.2
-Ships in: Web app
+Ships in: Web app, Website
 Project: https://github.com/PostHog/posthog-js
 Source for this version: https://registry.npmjs.org/posthog-js/-/posthog-js-1.423.2.tgz
 License: Apache-2.0 AND MIT

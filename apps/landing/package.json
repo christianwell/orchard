@@ -31,6 +31,7 @@
 		"lucide-svelte": "^0.510.0",
 		"marked": "^17.0.1",
 		"motion": "^12.38.0",
+		"posthog-js": "^1.423.2",
 		"three": "^0.180.0"
 	}
 }

@@ -257,6 +257,9 @@ importers:
       motion:
         specifier: ^12.38.0
         version: 12.38.0
+      posthog-js:
+        specifier: ^1.423.2
+        version: 1.423.2
       three:
         specifier: ^0.180.0
         version: 0.180.0
