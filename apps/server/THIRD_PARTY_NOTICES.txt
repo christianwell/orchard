@@ -4282,10 +4282,10 @@ Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>
 The rest of LICENSE is word for word the text printed under @nestjs/common 11.2.3.
 
 ================================================================================
-acorn 8.17.0
+acorn 8.19.0
 Ships in: API server
 Project: https://github.com/acornjs/acorn
-Source for this version: https://registry.npmjs.org/acorn/-/acorn-8.17.0.tgz
+Source for this version: https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz
 License: MIT
 
 Copyright (C) 2012-2022 by various contributors (see AUTHORS)
