@@ -1,5 +1,5 @@
 {
-  "apps/server": "2.98.0",
+  "apps/server": "2.98.1",
   "apps/frontend": "1.90.0",
   "apps/gateway": "0.2.2",
   "apps/cli": "0.45.0",

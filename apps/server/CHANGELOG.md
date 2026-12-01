@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.98.1](https://github.com/hackclub/orchard/compare/server/v2.98.0...server/v2.98.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn to 7.1.2 ([0e36e4f](https://github.com/hackclub/orchard/commit/0e36e4f8e76c4bb565b33405887927079ef37a4f))
+* **deps:** bump glob to 14.0.7 ([8daf8ec](https://github.com/hackclub/orchard/commit/8daf8ecd54f5ed3cee950f2a58d1bcb4cd8e4393))
+
 ## [2.98.0](https://github.com/hackclub/orchard/compare/server/v2.97.1...server/v2.98.0) (2026-11-30)
 
 
