@@ -17,6 +17,7 @@ function makeDb(email: string, emailVerified: boolean) {
       externalAuthId: null as string | null,
       passwordHash: 'admin-chosen-hash' as string | null,
       githubId: 'gh-1' as string | null,
+      setupCompleted: true,
       githubUsername: 'planted' as string | null,
       githubAccessToken: 'tok' as string | null,
       githubTokenExpiresAt: null,
@@ -72,6 +73,7 @@ function makeDb(email: string, emailVerified: boolean) {
 
 function assertWiped(state: ReturnType<typeof makeDb>['state']) {
   assert.equal(state.user.passwordHash, null);
+  assert.equal(state.user.setupCompleted, false);
   assert.equal(state.user.githubId, null);
   assert.equal(state.user.githubAccessToken, null);
   assert.ok(state.sessions.every((s) => s.revokedAt !== null));
@@ -114,6 +116,7 @@ test('OAuth sign-in on an already verified row keeps its credentials', async () 
     emailVerified: true
   });
   assert.equal(state.user.passwordHash, 'admin-chosen-hash');
+  assert.equal(state.user.setupCompleted, true);
   assert.equal(state.passkeys.length, 1);
   assert.equal(state.identities.length, 1);
   assert.ok(state.sessions.every((s) => s.revokedAt === null));
@@ -227,5 +230,6 @@ test('OTP verification of a verified row leaves credentials alone', async () => 
   );
   await otp.verifyOtp('victim@example.com', '123456', '1.1.1.1');
   assert.equal(state.user.passwordHash, 'admin-chosen-hash');
+  assert.equal(state.user.setupCompleted, true);
   assert.equal(state.apiTokens.length, 1);
 });

@@ -22,6 +22,7 @@ export async function discardUnverifiedCredentials(db: AdoptionClient, userId: s
     where: { id: userId },
     data: {
       passwordHash: null,
+      setupCompleted: false,
       githubId: null,
       githubUsername: null,
       githubAccessToken: null,
